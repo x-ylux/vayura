@@ -9,6 +9,7 @@ let selectedCoordinates = null;
 let selectedLocationName = "";
 let selectedPeriod = "day";
 let historyRequest = 0;
+let locationRequest = 0;
 
 function show(aqi) {
   aqi = clamp(aqi); $("#aqi").value = aqi;
@@ -112,6 +113,7 @@ $("#up").onclick = () => show(+$("#aqi").value + 45);
 $("#down").onclick = () => show(+$("#aqi").value - 50);
 
 $("#city").addEventListener("input", () => {
+  locationRequest += 1;
   selectedCoordinates = null;
   selectedLocationName = "";
   historyRequest += 1;
@@ -131,9 +133,12 @@ document.querySelectorAll(".range-button").forEach((button) => {
 
 $("#loc").addEventListener("submit", async (e) => {
   e.preventDefault();
+  locationRequest += 1;
   selectedCoordinates = null;
   selectedLocationName = "";
   historyRequest += 1;
+  $("#chart-location").textContent = "Searching for location…";
+  resetChart("Fetching live AQI for this location…");
   status("Fetching live air quality…");
   try {
     const d = await api("/api/air?city=" + encodeURIComponent($("#city").value));
@@ -153,13 +158,20 @@ $("#use-location").addEventListener("click", () => {
     return;
   }
 
+  const request = ++locationRequest;
+  selectedCoordinates = null;
+  selectedLocationName = "";
+  historyRequest += 1;
+  $("#chart-location").textContent = "Detecting location…";
+  resetChart("Waiting for location permission…");
   status("Waiting for location permission…");
   navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-    selectedCoordinates = { latitude: coords.latitude, longitude: coords.longitude };
+    if (request !== locationRequest) return;
     status("Fetching live air quality for your location…");
     try {
-      const query = new URLSearchParams(selectedCoordinates);
+      const query = new URLSearchParams({ latitude: coords.latitude, longitude: coords.longitude });
       const d = await api("/api/air?" + query);
+      if (request !== locationRequest) return;
       show(d.aqi);
       $("#city").value = d.city;
       selectedLocationName = d.city;
@@ -167,7 +179,7 @@ $("#use-location").addEventListener("click", () => {
       status(`Live AQI for ${d.city}: ${d.aqi}`);
       loadHistory();
     } catch (err) {
-      status(err.message);
+      if (request === locationRequest) status(err.message);
     }
   }, (error) => {
     const messages = {
@@ -175,7 +187,9 @@ $("#use-location").addEventListener("click", () => {
       2: "Your location could not be determined. Try entering a city or area.",
       3: "Location request timed out. Try again or enter a city or area.",
     };
-    status(messages[error.code] || "Could not get your location. Enter a city or area to search.");
+    if (request === locationRequest) {
+      status(messages[error.code] || "Could not get your location. Enter a city or area to search.");
+    }
   }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 });
 });
 

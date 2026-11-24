@@ -123,6 +123,7 @@ def test_live_air_uses_detected_coordinates(monkeypatch):
     )
     monkeypatch.setattr(llm, "_cache", {})
     monkeypatch.setattr(llm, "_name_cache", {})
+    monkeypatch.setattr(llm, "REVERSE", "https://nominatim.openstreetmap.org/reverse")
 
     response = client.get("/api/air", params={"latitude": 26.2, "longitude": 73.0})
 

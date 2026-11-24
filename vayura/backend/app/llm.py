@@ -104,7 +104,12 @@ async def _reverse_location(c: httpx.AsyncClient, latitude: float, longitude: fl
             )
             response.raise_for_status()
             result = response.json()
-            address = result.get("address", {})
+            if not isinstance(result, dict):
+                print("[live_air] Reverse geocoding returned an invalid response")
+                return None
+            address = result.get("address") or {}
+            if not isinstance(address, dict):
+                address = {}
             locality = next(
                 (address[k] for k in ("city", "town", "village", "municipality", "suburb") if address.get(k)),
                 None,
@@ -112,7 +117,7 @@ async def _reverse_location(c: httpx.AsyncClient, latitude: float, longitude: fl
             parts = [locality, address.get("state"), address.get("country")]
             name = ", ".join(dict.fromkeys(part for part in parts if part))
             if not name:
-                name = result.get("display_name", "").split(",")[0].strip()
+                name = (result.get("display_name") or "").split(",")[0].strip()
             if name:
                 _name_cache[key] = (time.time(), name)
                 return name

@@ -27,6 +27,7 @@ button.range-button[aria-pressed=true]{background:var(--acc);border-color:var(--
 .chart-grid{stroke:var(--line);stroke-width:1}
 .chart-axis{fill:var(--mute);font:12px system-ui,-apple-system,"Segoe UI",sans-serif}
 .chart-line{fill:none;stroke:#0f766e;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.chart-point{fill:#0f766e}
 .chart-note{margin:.4rem 0 0;color:var(--mute);font-size:.8rem}
 button{font:inherit;font-weight:700;border-radius:999px;border:0;padding:.7rem 1.3rem;min-height:44px;cursor:pointer;background:#5b21b6;color:#fff}
 #go{margin-top:1rem;width:100%}
