@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vayura – Clean Air Navigator</title>
+<meta name="description" content="Low-emission routines and indoor air hacks for families in smog-hit cities.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="logo" aria-hidden="true">V</div>
+  <div><h1>Vayura</h1><p>Clean air navigator for families and communities</p></div>
+</header>
+<main id="main">
+  <section class="card hero" aria-labelledby="aqi-h">
+    <div class="meta">
+      <h2 id="aqi-h">Real-time air quality index</h2>
+      <form id="loc">
+        <label for="city">City or area</label>
+        <div class="row">
+          <input id="city" placeholder="Enter a city or area" maxlength="80" autocomplete="address-level2" required>
+          <button type="submit" class="ghost">Fetch live AQI</button>
+        </div>
+        <button id="use-location" type="button" class="ghost">Use my location</button>
+        <p class="hint">Choose your location or enter another city or area. Location access is requested only when you click the button; coordinates are sent to Open-Meteo and OpenStreetMap to provide AQI and name the area.</p>
+      </form>
+      <label for="aqi">AQI (0–500)</label>
+      <input id="aqi" type="number" min="0" max="500" value="218">
+      <div class="row">
+        <button id="up" class="ghost warn" type="button">Simulate smog spike (+45)</button>
+        <button id="down" class="ghost ok" type="button">Simulate cleansing wind (−50)</button>
+      </div>
+    </div>
+    <div class="reading" aria-live="polite">
+      <div id="big" class="big">218</div>
+      <p id="cat" class="pill">Very Unhealthy</p>
+      <div class="bar" aria-hidden="true"><i id="mark"></i></div>
+      <ul class="facts">
+        <li><b id="pm">168.4</b> µg/m³ PM2.5</li>
+        <li><b id="who">11.2×</b> WHO 24h guideline</li>
+        <li><b id="cig">7.7</b> cigarettes/day equivalent</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card history" aria-labelledby="history-h">
+    <div class="history-heading">
+      <div>
+        <h2 id="history-h">AQI trends</h2>
+        <p id="chart-location" class="hint">Fetch live AQI for a location to view its history.</p>
+      </div>
+      <div class="range-switch" role="group" aria-label="AQI history range">
+        <button type="button" class="ghost range-button" data-period="day" aria-pressed="true">Day</button>
+        <button type="button" class="ghost range-button" data-period="week" aria-pressed="false">Week</button>
+        <button type="button" class="ghost range-button" data-period="month" aria-pressed="false">Month</button>
+        <button type="button" class="ghost range-button" data-period="year" aria-pressed="false">Year</button>
+      </div>
+    </div>
+    <p id="chart-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="chart-wrap">
+      <svg id="aqi-chart" viewBox="0 0 800 300" role="img" aria-labelledby="chart-title chart-description">
+        <title id="chart-title">Air quality history</title>
+        <desc id="chart-description">Select a location to load its AQI trend.</desc>
+      </svg>
+    </div>
+    <p class="chart-note">Historical AQI is modelled, not a local sensor reading. Year view shows daily averages. Location names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>; reverse lookup follows the <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Nominatim usage policy</a>.</p>
+  </section>
+
+  <form id="plan" class="card" aria-labelledby="hh-h">
+    <h2 id="hh-h">Your household</h2>
+    <fieldset>
+      <legend>Who needs protecting?</legend>
+      <label><input type="checkbox" name="children"> Children at home</label>
+      <label><input type="checkbox" name="elderly"> Older adults</label>
+      <label><input type="checkbox" name="respiratory"> Breathing / heart conditions</label>
+    </fieldset>
+    <fieldset>
+      <legend>Your home</legend>
+      <label><input type="checkbox" name="purifier"> We already have an air purifier</label>
+      <label><input type="checkbox" name="biomass_cooking"> We cook or heat with wood, dung or coal</label>
+    </fieldset>
+    <label for="commute">Main commute</label>
+    <select id="commute">
+      <option value="car">Car</option><option value="two_wheeler">Two-wheeler</option>
+      <option value="bus">Bus</option><option value="metro">Metro / train</option>
+      <option value="walk_cycle">Walk / cycle</option><option value="wfh">Work from home</option>
+    </select>
+    <label for="notes">Anything else? (optional)</label>
+    <textarea id="notes" maxlength="300" rows="2"></textarea>
+    <label for="lang">Language</label>
+    <select id="lang"><option value="en">English</option><option value="hi">हिन्दी</option></select>
+    <button type="submit" id="go">Get my clean-air plan</button>
+  </form>
+
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="out" class="card" hidden aria-labelledby="out-h" tabindex="-1">
+    <h2 id="out-h">Your plan</h2>
+    <p id="sum"></p>
+    <div class="impact">
+      <div><b id="cut">0%</b><span>estimated exposure reduction if you follow the top steps</span></div>
+      <div><b id="cigs">0</b><span>cigarette-equivalents per day after, down from <span id="cig0"></span></span></div>
+    </div>
+    <ol id="list"></ol>
+    <p class="note">Impact figures are rule-based estimates of personal PM2.5 reduction, not medical advice. <span id="src"></span></p>
+  </section>
+</main>
+<script src="app.js" defer></script>
+</body>
+</html>
