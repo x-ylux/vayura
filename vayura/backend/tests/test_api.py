@@ -95,6 +95,10 @@ def test_live_air_uses_open_meteo_endpoints(monkeypatch):
     assert response.json() == {
         "city": "Jodhpur", "aqi": 84, "pm25": 27.1,
         "latitude": 26.2389, "longitude": 73.0243,
+        "pollutants": {
+            "pm2_5": 27.1, "pm10": None, "nitrogen_dioxide": None,
+            "ozone": None, "carbon_monoxide": None,
+        },
     }
     assert [request.url.host for request in requests] == [
         "geocoding-api.open-meteo.com",
@@ -131,6 +135,10 @@ def test_live_air_uses_detected_coordinates(monkeypatch):
     assert response.json() == {
         "city": "Jodhpur, Rajasthan, India", "aqi": 84, "pm25": 27.1,
         "latitude": 26.2, "longitude": 73.0,
+        "pollutants": {
+            "pm2_5": 27.1, "pm10": None, "nitrogen_dioxide": None,
+            "ozone": None, "carbon_monoxide": None,
+        },
     }
     assert requests[0].url.params["latitude"] == "26.2"
     assert requests[0].url.params["longitude"] == "73.0"
@@ -141,10 +149,17 @@ def test_air_history_returns_daily_year_averages(monkeypatch):
 
     def handle(request):
         assert request.url.host == "air-quality-api.open-meteo.com"
-        assert request.url.params["hourly"] == "us_aqi"
+        assert request.url.params["hourly"] == (
+            "us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,carbon_monoxide"
+        )
         return httpx.Response(200, json={"hourly": {
             "time": ["2026-01-01T00:00", "2026-01-01T01:00", "2026-01-02T00:00"],
             "us_aqi": [20, 40, 30],
+            "pm2_5": [10, 20, 30],
+            "pm10": [20, 40, 60],
+            "nitrogen_dioxide": [3, 5, 7],
+            "ozone": [1, 3, 5],
+            "carbon_monoxide": [100, 200, 300],
         }})
 
     monkeypatch.setattr(
@@ -163,7 +178,35 @@ def test_air_history_returns_daily_year_averages(monkeypatch):
     assert response.json() == {
         "period": "year", "resolution": "daily",
         "time": ["2026-01-01", "2026-01-02"], "aqi": [30, 30],
+        "pollutants": {
+            "pm2_5": {"label": "PM2.5", "unit": "µg/m³", "values": [15.0, 30.0]},
+            "pm10": {"label": "PM10", "unit": "µg/m³", "values": [30.0, 60.0]},
+            "nitrogen_dioxide": {"label": "NO₂", "unit": "µg/m³", "values": [4.0, 7.0]},
+            "ozone": {"label": "O₃", "unit": "µg/m³", "values": [2.0, 5.0]},
+            "carbon_monoxide": {"label": "CO", "unit": "µg/m³", "values": [150.0, 300.0]},
+        },
     }
+
+
+def test_telemetry_returns_weather_and_nearby_aqi_grid(monkeypatch):
+    async def weather(latitude, longitude):
+        return {
+            "temperature_c": 24.4, "humidity_percent": 21,
+            "wind_kmh": 10.6, "temperature_80m_c": 22.0,
+            "inversion_delta_c": -2.4,
+        }
+
+    async def grid(latitude, longitude):
+        return [{"latitude": latitude, "longitude": longitude, "aqi": 78, "pm25": 21.7, "center": True}]
+
+    monkeypatch.setattr(llm, "_weather_at", weather)
+    monkeypatch.setattr(llm, "_air_grid", grid)
+
+    response = client.get("/api/telemetry", params={"latitude": 26.2, "longitude": 73.0})
+
+    assert response.status_code == 200
+    assert response.json()["weather"]["inversion_delta_c"] == -2.4
+    assert response.json()["grid"][0]["aqi"] == 78
 
 
 def test_live_air_requires_city_or_coordinate_pair():

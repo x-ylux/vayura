@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>Vayura — Clean Air Navigator</title>
 <meta name="description" content="Live air quality, regional dispersion telemetry, and practical clean-air guidance.">
 <link rel="stylesheet" href="style.css">
@@ -32,6 +33,12 @@
         </div>
         <button id="use-location" type="button" class="location-button">◎ Use my location</button>
       </form>
+      <p class="location-disclosure">Using your location sends coordinates to Open-Meteo for AQI and OpenStreetMap to name the area.</p>
+      <details class="manual-override">
+        <summary>Enter AQI manually</summary>
+        <label for="aqi">Manual AQI (0–500)</label>
+        <input id="aqi" type="number" min="0" max="500" placeholder="AQI from 0 to 500">
+      </details>
     </section>
 
     <p class="nav-caption">COMMAND VIEWPORTS</p>
@@ -46,14 +53,14 @@
     <div class="sidebar-bottom">
       <div class="portal-card"><span class="portal-avatar">V</span><span><b>Citizen Portal</b><small>Personal clean-air guide</small></span></div>
       <label class="language-label" for="lang">LANGUAGE</label>
-      <select id="lang"><option value="en">English</option><option value="hi">हिन्दी</option></select>
+      <select id="lang" aria-label="Language"><option value="en">English</option><option value="hi">हिन्दी</option></select>
       <p class="sidebar-footnote">Location access is requested only when you choose it.</p>
     </div>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
-      <div class="breadcrumbs"><span>WORKSPACE</span><i>/</i><strong>Air Telemetry & Heatmap</strong><b>•</b><span>Station: <strong id="top-location">Choose a location</strong></span></div>
+      <div class="breadcrumbs"><span>WORKSPACE</span><i>/</i><strong>Air Telemetry & Heatmap</strong><b>•</b><span>Area: <strong id="top-location">Choose a location</strong></span></div>
       <div class="topbar-status"><span class="provider-pill"><i></i> Open-Meteo</span><span>Regional model data</span></div>
     </header>
 
@@ -61,7 +68,7 @@
       <section id="air-telemetry" class="card telemetry-card" aria-labelledby="telemetry-title">
         <div class="telemetry-header">
           <div class="station-details">
-            <span class="station-chip"><i></i> STATION <b>LIVE</b></span>
+            <span class="station-chip"><i></i> MODEL POINT <b>LIVE AQI</b></span>
             <span class="station-dot">•</span>
             <strong id="hero-location">Choose a location</strong>
             <span class="station-dot">•</span>
@@ -133,7 +140,7 @@
         </section>
 
         <section class="card pollutants-card" aria-labelledby="pollutants-title">
-          <div class="section-topline"><span class="section-kicker blue-kicker">● GAS & PARTICLE TELEMETRY</span><span class="model-tag">LIVE SERIES</span></div>
+          <div class="section-topline"><span class="section-kicker blue-kicker">● GAS & PARTICLE TELEMETRY</span><span class="model-tag">MODEL TRENDS</span></div>
           <h2 id="pollutants-title">Pollutant Trend Sparklines</h2>
           <p id="pollutant-caption">Hourly trends for the selected location.</p>
           <div id="pollutant-trends" class="pollutant-list"><p class="empty-telemetry">Fetch a location to load pollutant trends.</p></div>

@@ -30,6 +30,10 @@ a:hover{text-decoration:underline}
 .location-row input{min-width:0;height:37px;padding:.45rem .55rem;font-size:.72rem}
 .search-button{width:38px;height:37px;min-height:37px;padding:0;border-radius:10px}
 .location-button{width:100%;margin-top:.42rem;padding:.45rem .6rem;border:1px solid #d6efeb;border-radius:9px;background:#f3fbfa;color:#087f85;font-size:.7rem}
+.location-disclosure{margin:.45rem 0 0;color:#8290a1;font-size:.59rem}
+.manual-override{margin-top:.55rem;color:#718095;font-size:.67rem}
+.manual-override summary{cursor:pointer}
+.manual-override input{min-height:34px;margin-top:.4rem;font-size:.7rem}
 .nav-caption{margin:.15rem .3rem -.55rem}
 .command-nav{display:grid;gap:.33rem}
 .nav-link{display:flex;min-height:52px;align-items:center;gap:.55rem;padding:.5rem .55rem;border:1px solid transparent;border-radius:13px;color:var(--ink)}
@@ -191,7 +195,7 @@ li.act h3{margin:0;font-size:.83rem}
 li.act p{margin:.25rem 0;color:#718095;font-size:.72rem}
 .tag{display:inline-block;margin:.2rem .25rem 0 0;padding:.13rem .45rem;border:1px solid #e5ebf1;border-radius:99px;color:#6c7d91;font-size:.58rem}
 @media (max-width:1180px){.sidebar{width:236px}.workspace{margin-left:236px}.telemetry-grid{grid-template-columns:minmax(0,1fr) minmax(200px,1fr)}.aqi-panel{grid-row:span 2}.aqi-foot{grid-column:1/-1}.insight-grid{grid-template-columns:1fr}.heatmap-layout{grid-template-columns:minmax(220px,1fr) auto}}
-@media (max-width:760px){.sidebar{position:static;width:auto;max-height:none;gap:.75rem;padding:.8rem 1rem;border-right:0;border-bottom:1px solid var(--line)}.sidebar-intro,.sector-card,.sidebar-bottom{display:none}.nav-caption{margin:0}.command-nav{display:flex;overflow-x:auto;padding-bottom:.15rem}.nav-link{min-width:max-content;min-height:42px;padding:.35rem .5rem}.nav-link small,.nav-link>i{display:none}.nav-icon{width:27px;height:27px}.workspace{margin-left:0}.topbar{position:static;min-height:48px;padding:.55rem 1rem}.breadcrumbs{font-size:.61rem}.topbar-status>span:last-child{display:none}.dashboard{padding:1rem;gap:.8rem}.telemetry-header{display:grid}.simulator{justify-content:flex-start}.telemetry-grid{grid-template-columns:1fr}.aqi-panel{grid-row:auto}.aqi-foot{grid-column:auto}.insight-grid{grid-template-columns:1fr}}
+@media (max-width:760px){.sidebar{position:static;width:auto;max-height:none;gap:.75rem;padding:.8rem 1rem;border-right:0;border-bottom:1px solid var(--line)}.sidebar-intro{display:none}.sidebar-bottom{display:flex;align-items:center;margin-top:0;padding-top:.5rem}.portal-card,.sidebar-footnote,.language-label{display:none}.sidebar-bottom select{max-width:180px}.sector-card{display:block}.nav-caption{margin:0}.command-nav{display:flex;overflow-x:auto;padding-bottom:.15rem}.nav-link{min-width:max-content;min-height:42px;padding:.35rem .5rem}.nav-link small,.nav-link>i{display:none}.nav-icon{width:27px;height:27px}.workspace{margin-left:0}.topbar{position:static;min-height:48px;padding:.55rem 1rem}.breadcrumbs{font-size:.61rem}.topbar-status>span:last-child{display:none}.dashboard{padding:1rem;gap:.8rem}.telemetry-header{display:grid}.simulator{justify-content:flex-start}.telemetry-grid{grid-template-columns:1fr}.aqi-panel{grid-row:auto}.aqi-foot{grid-column:auto}.insight-grid{grid-template-columns:1fr}}
 @media (max-width:520px){.topbar-status{display:none}.breadcrumbs{gap:.4rem}.telemetry-card,.heatmap-card,.pollutants-card,.history,.plan-card,.plan-output{padding:1rem}.aqi-foot{align-items:flex-start;flex-wrap:wrap}.aqi-foot .who-chip{margin-left:0}.heatmap-layout{grid-template-columns:1fr}.heatmap-legend{grid-template-columns:repeat(2,1fr)}.plan-grid{grid-template-columns:1fr}.pollutant-row{grid-template-columns:minmax(82px,1fr) minmax(70px,1fr) 82px}.history-heading{display:block}.range-switch{margin:.65rem 0}}
 :focus-visible{outline:3px solid #f0ad3d;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
