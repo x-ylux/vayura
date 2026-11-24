@@ -1,6 +1,7 @@
 """GenAI layer (Free Gemini API) + live air-quality lookup. Both fail soft."""
 import asyncio
 import json
+import math
 import os
 import time
 from datetime import date, timedelta
@@ -11,12 +12,20 @@ load_dotenv()
 
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
+WEATHER = "https://api.open-meteo.com/v1/forecast"
 REVERSE = os.getenv("NOMINATIM_REVERSE_URL", "https://nominatim.openstreetmap.org/reverse")
 HEADERS = {"User-Agent": "VayuraAirAssistant/1.0"}
 _cache: dict = {}
 _name_cache: dict[str, tuple[float, str]] = {}
 _reverse_lock = asyncio.Lock()
 _last_reverse_request = 0.0
+POLLUTANTS = {
+    "pm2_5": ("PM2.5", "µg/m³"),
+    "pm10": ("PM10", "µg/m³"),
+    "nitrogen_dioxide": ("NO₂", "µg/m³"),
+    "ozone": ("O₃", "µg/m³"),
+    "carbon_monoxide": ("CO", "µg/m³"),
+}
 
 SYSTEM = (
     "You are Vayura, a warm, practical clean-air guide for families. "
@@ -58,7 +67,7 @@ async def _live_air_at(c: httpx.AsyncClient, latitude: float, longitude: float, 
         params={
             "latitude": latitude,
             "longitude": longitude,
-            "current": "pm2_5,us_aqi",
+            "current": "pm2_5,pm10,nitrogen_dioxide,ozone,carbon_monoxide,us_aqi",
         },
     )
     r = air_res.json().get("current")
@@ -69,9 +78,10 @@ async def _live_air_at(c: httpx.AsyncClient, latitude: float, longitude: float, 
     data = {
         "city": city,
         "aqi": int(round(r["us_aqi"])),
-        "pm25": round(float(r["pm2_5"]), 1),
+        "pm25": round(float(r["pm2_5"]), 1) if r.get("pm2_5") is not None else None,
         "latitude": latitude,
         "longitude": longitude,
+        "pollutants": {key: r.get(key) for key in POLLUTANTS},
     }
     print(f"[live_air] SUCCESS for {city}: {data}")
     return data
@@ -156,7 +166,7 @@ async def air_history(latitude: float, longitude: float, period: str) -> dict | 
                 params={
                     "latitude": latitude,
                     "longitude": longitude,
-                    "hourly": "us_aqi",
+                    "hourly": "us_aqi," + ",".join(POLLUTANTS),
                     "start_date": start.isoformat(),
                     "end_date": end.isoformat(),
                     "timezone": "auto",
@@ -164,33 +174,158 @@ async def air_history(latitude: float, longitude: float, period: str) -> dict | 
             )
             response.raise_for_status()
             hourly = response.json().get("hourly", {})
-        times = hourly.get("time", [])
-        values = hourly.get("us_aqi", [])
-        if len(times) != len(values):
+        raw_times = hourly.get("time", [])
+        raw_aqi = hourly.get("us_aqi", [])
+        if len(raw_times) != len(raw_aqi):
             print("[air_history] Open-Meteo returned mismatched time and AQI data")
             return None
 
+        raw_series = {"us_aqi": raw_aqi}
+        for key in POLLUTANTS:
+            values = hourly.get(key, [None] * len(raw_times))
+            if len(values) != len(raw_times):
+                print(f"[air_history] Open-Meteo returned mismatched {key} data")
+                return None
+            raw_series[key] = values
+
         if period == "year":
-            daily: dict[str, list[float]] = {}
-            for timestamp, value in zip(times, values):
-                if value is not None:
-                    daily.setdefault(timestamp[:10], []).append(float(value))
-            times = sorted(daily)
-            values = [round(sum(daily[day]) / len(daily[day])) for day in times]
+            grouped: dict[str, dict[str, list[float]]] = {}
+            for index, timestamp in enumerate(raw_times):
+                day = timestamp[:10]
+                if raw_aqi[index] is None:
+                    continue
+                bucket = grouped.setdefault(day, {key: [] for key in raw_series})
+                for key, values in raw_series.items():
+                    if values[index] is not None:
+                        bucket[key].append(float(values[index]))
+            times = sorted(grouped)
+            series = {
+                key: [
+                    round(sum(grouped[day][key]) / len(grouped[day][key]), 1)
+                    if grouped[day][key] else None
+                    for day in times
+                ]
+                for key in raw_series
+            }
             resolution = "daily"
         else:
-            pairs = [(timestamp, round(float(value))) for timestamp, value in zip(times, values) if value is not None]
-            times = [timestamp for timestamp, _ in pairs]
-            values = [value for _, value in pairs]
+            indices = [index for index, value in enumerate(raw_aqi) if value is not None]
+            times = [raw_times[index] for index in indices]
+            series = {
+                key: [
+                    round(float(values[index]), 1) if values[index] is not None else None
+                    for index in indices
+                ]
+                for key, values in raw_series.items()
+            }
             resolution = "hourly"
 
         if not times:
             print(f"[air_history] No historical AQI data for {latitude}, {longitude}")
             return None
-        return {"period": period, "resolution": resolution, "time": times, "aqi": values}
+        return {
+            "period": period,
+            "resolution": resolution,
+            "time": times,
+            "aqi": [round(value) if value is not None else None for value in series.pop("us_aqi")],
+            "pollutants": {
+                key: {"label": label, "unit": unit, "values": series[key]}
+                for key, (label, unit) in POLLUTANTS.items()
+            },
+        }
     except (httpx.HTTPError, ValueError, TypeError) as e:
         print(f"[air_history] ERROR: {type(e).__name__}: {e}")
         return None
+
+
+async def _air_grid(latitude: float, longitude: float) -> list[dict] | None:
+    latitude_step = 0.4
+    longitude_step = min(0.4 / max(abs(math.cos(math.radians(latitude))), 0.2), 180)
+    points = [
+        (max(-89.5, min(89.5, latitude + row * latitude_step)),
+         ((longitude + column * longitude_step + 180) % 360) - 180)
+        for row in (-1, 0, 1)
+        for column in (-1, 0, 1)
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=20, headers=HEADERS, follow_redirects=True) as c:
+            response = await c.get(
+                AIR,
+                params={
+                    "latitude": ",".join(f"{point[0]:.4f}" for point in points),
+                    "longitude": ",".join(f"{point[1]:.4f}" for point in points),
+                    "current": "us_aqi,pm2_5",
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+        records = result if isinstance(result, list) else [result]
+        grid = []
+        for index, point in enumerate(points):
+            record = records[index] if index < len(records) else {}
+            current = record.get("current") or {}
+            grid.append({
+                "latitude": point[0],
+                "longitude": point[1],
+                "aqi": current.get("us_aqi"),
+                "pm25": current.get("pm2_5"),
+                "center": index == 4,
+            })
+        if not any(point["aqi"] is not None for point in grid):
+            return None
+        return grid
+    except (httpx.HTTPError, ValueError, TypeError) as e:
+        print(f"[air_grid] ERROR: {type(e).__name__}: {e}")
+        return None
+
+
+async def _weather_at(latitude: float, longitude: float) -> dict | None:
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=HEADERS, follow_redirects=True) as c:
+            response = await c.get(
+                WEATHER,
+                params={
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
+                    "hourly": "temperature_2m,temperature_80m",
+                    "forecast_days": 1,
+                    "timezone": "auto",
+                    "wind_speed_unit": "kmh",
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+        current = result.get("current") or {}
+        hourly = result.get("hourly") or {}
+        times = hourly.get("time", [])
+        hour = (current.get("time") or "")[:13]
+        index = next((i for i, value in enumerate(times) if value.startswith(hour)), None)
+        upper = hourly.get("temperature_80m", [])
+        temperature_80m = upper[index] if index is not None and index < len(upper) else None
+        temperature = current.get("temperature_2m")
+        delta = (
+            round(float(temperature_80m) - float(temperature), 1)
+            if temperature_80m is not None and temperature is not None else None
+        )
+        return {
+            "temperature_c": temperature,
+            "humidity_percent": current.get("relative_humidity_2m"),
+            "wind_kmh": current.get("wind_speed_10m"),
+            "temperature_80m_c": temperature_80m,
+            "inversion_delta_c": delta,
+        }
+    except (httpx.HTTPError, ValueError, TypeError) as e:
+        print(f"[weather] ERROR: {type(e).__name__}: {e}")
+        return None
+
+
+async def telemetry(latitude: float, longitude: float) -> dict:
+    weather, grid = await asyncio.gather(
+        _weather_at(latitude, longitude),
+        _air_grid(latitude, longitude),
+    )
+    return {"weather": weather, "grid": grid}
 
 
 async def personalize(req, base: dict, acts: list[dict]) -> dict | None:

@@ -73,6 +73,17 @@ async def air_history(
     return data
 
 
+@app.get("/api/telemetry")
+async def telemetry(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+):
+    data = await llm.telemetry(latitude, longitude)
+    if data["weather"] is None and data["grid"] is None:
+        raise HTTPException(502, "Weather and regional AQI telemetry are unavailable.")
+    return data
+
+
 @app.post("/api/advice")
 async def advice(req: engine.AdviceRequest):
     base, acts = engine.build(req)
