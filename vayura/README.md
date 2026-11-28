@@ -11,3 +11,17 @@ one request per second; see the linked Nominatim usage policy. Set `NOMINATIM_RE
 if the provider needs to be changed. The light-only dashboard also shows model-based weather/inversion signals,
 nearby AQI grid samples, and pollutant trends; the grid is regional, not street-level sensor data. Strict CSP,
 rate limiting, input validation.
+
+## Deploy on Vercel
+
+Import this repository into Vercel and set **Root Directory** to `vayura`. Vercel uses
+the Python 3.12 runtime and loads the FastAPI app from `backend.app.main:app`;
+the frontend is served by the app's static mount. No separate build command is
+required.
+
+`ANTHROPIC_API_KEY` is optional; add it as a Vercel environment variable only if
+AI-personalized advice is wanted. The app uses its rules-based advice without it.
+Do not upload or commit `backend/.env`; configure deployment secrets in Vercel.
+
+The in-memory API rate limit is per function instance, so it is best-effort on
+serverless hosting and is not a shared, durable quota.

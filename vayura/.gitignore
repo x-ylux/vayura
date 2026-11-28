@@ -1,0 +1,4 @@
+backend/.env
+backend/.pytest_cache/
+backend/**/__pycache__/
+.vercel/
