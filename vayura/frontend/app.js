@@ -1,7 +1,7 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 const BANDS = [[50, "#15803d"], [100, "#a16207"], [150, "#c2410c"], [200, "#b91c1c"], [300, "#7c3aed"], [500, "#7f1d1d"]];
-const PM = [[0, 12, 0, 50], [12.1, 35.4, 51, 100], [35.5, 55.4, 101, 150], [55.5, 150.4, 151, 200], [150.5, 250.4, 201, 300], [250.5, 500.4, 301, 500]];
+const PM = [[0, 9.0, 0, 50], [9.1, 35.4, 51, 100], [35.5, 55.4, 101, 150], [55.5, 125.4, 151, 200], [125.5, 225.4, 201, 300], [225.5, 325.4, 301, 500]];
 const NAMES = ["Good", "Moderate", "Unhealthy for Sensitive Groups", "Unhealthy", "Very Unhealthy", "Hazardous"];
 const clamp = (v) => Math.max(0, Math.min(500, Math.round(Number(v) || 0)));
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -11,9 +11,12 @@ let selectedPeriod = "day";
 let historyRequest = 0;
 let locationRequest = 0;
 let telemetryRequest = 0;
+let planRequest = 0;
 
 function show(aqi, pm25) {
   aqi = clamp(aqi); $("#aqi").value = aqi;
+  invalidatePlan();
+  $("#out").hidden = true;
   const i = BANDS.findIndex(([m]) => aqi <= m);
   document.documentElement.style.setProperty("--aqi-color", BANDS[i][1]);
   const [lo, hi, a, b] = PM[i], estimatedPm = ((aqi - a) / (b - a)) * (hi - lo) + lo;
@@ -25,6 +28,49 @@ function show(aqi, pm25) {
   $("#pm").textContent = pm.toFixed(1); $("#who").textContent = (pm / 15).toFixed(1); $("#cig").textContent = (pm / 22).toFixed(1);
 }
 const status = (t) => { $("#status").textContent = t; };
+
+function invalidatePlan() {
+  planRequest += 1;
+  $("#go").disabled = false;
+  $("#out").hidden = true;
+}
+
+function resetAqi(clearInput = true) {
+  if (clearInput) $("#aqi").value = "";
+  $("#aqi").removeAttribute("aria-invalid");
+  $("#big").textContent = "--";
+  $("#cat").textContent = "Awaiting AQI";
+  $("#sidebar-aqi").textContent = "--";
+  $("#aqi-category-foot").textContent = "Awaiting live data";
+  $("#pm").textContent = "--";
+  $("#who").textContent = "--";
+  $("#cig").textContent = "--";
+  $("#mark").style.left = "0";
+  document.documentElement.style.removeProperty("--aqi-color");
+  $("#up").disabled = true;
+  $("#down").disabled = true;
+}
+
+function resetLocationData() {
+  invalidatePlan();
+  selectedCoordinates = null;
+  selectedLocationName = "";
+  historyRequest += 1;
+  telemetryRequest += 1;
+  $("#sidebar-location").textContent = "Choose a location";
+  $("#top-location").textContent = "Choose a location";
+  $("#hero-location").textContent = "Choose a location";
+  $("#sync-time").textContent = "WAITING FOR LOCATION";
+  $("#chart-location").textContent = "Select a location to view its history.";
+  $("#pollutant-trends").textContent = "Fetch a location to load pollutant trends.";
+  $("#out").hidden = true;
+  resetAqi();
+  resetChart("Fetch live AQI for a location to view its history.");
+  renderTelemetry({ weather: null, grid: null });
+  $("#grid-caption").textContent = "Fetch live AQI to sample nearby model grid points.";
+  $("#risk-status").textContent = "Awaiting weather data";
+  $("#risk-detail").textContent = "Fetch a location to assess regional dispersion conditions.";
+}
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -144,12 +190,14 @@ function renderHeatmap(points) {
   if (!points || !points.length) {
     const empty = document.createElement("p");
     empty.className = "empty-telemetry";
+    empty.setAttribute("role", "listitem");
     empty.textContent = "Regional model data is unavailable.";
     grid.append(empty);
     return;
   }
   points.forEach((point, index) => {
     const cell = document.createElement("div");
+    cell.setAttribute("role", "listitem");
     const value = point.aqi === null ? null : Number(point.aqi);
     const band = value === null ? "no-data" : value <= 50 ? "band-good"
       : value <= 100 ? "band-moderate" : value <= 200 ? "band-elevated" : "band-high";
@@ -238,12 +286,26 @@ async function loadHistory() {
 }
 
 $("#aqi").addEventListener("input", (e) => {
+  locationRequest += 1;
+  invalidatePlan();
   const value = Number(e.target.value);
-  if (e.target.value !== "" && Number.isFinite(value) && value >= 0 && value <= 500) {
+  if (e.target.value !== "" && Number.isInteger(value) && value >= 0 && value <= 500) {
+    e.target.removeAttribute("aria-invalid");
     show(value);
     $("#up").disabled = false;
     $("#down").disabled = false;
+    $("#out").hidden = true;
     status("Manual AQI entered. Fetch live data for current location telemetry.");
+  } else {
+    resetAqi(false);
+    $("#out").hidden = true;
+    if (e.target.value !== "") {
+      e.target.setAttribute("aria-invalid", "true");
+      status("Enter a whole-number AQI from 0 to 500.");
+    } else {
+      e.target.removeAttribute("aria-invalid");
+      status("AQI cleared. Fetch live data or enter an AQI value.");
+    }
   }
 });
 
@@ -252,14 +314,7 @@ $("#down").onclick = () => { show(+$("#aqi").value - 50); status("Simulator acti
 
 $("#city").addEventListener("input", () => {
   locationRequest += 1;
-  selectedCoordinates = null;
-  selectedLocationName = "";
-  historyRequest += 1;
-  telemetryRequest += 1;
-  $("#chart-location").textContent = "Fetch live AQI to view this location's history.";
-  resetChart("Fetch live AQI for a location to view its history.");
-  $("#pollutant-trends").textContent = "Fetch a location to load pollutant trends.";
-  renderTelemetry({ weather: null, grid: null });
+  resetLocationData();
   status("Location changed. Fetch live AQI to update dashboard telemetry.");
 });
 
@@ -285,16 +340,14 @@ document.querySelectorAll(".nav-link").forEach((link) => {
 
 $("#loc").addEventListener("submit", async (e) => {
   e.preventDefault();
-  locationRequest += 1;
-  selectedCoordinates = null;
-  selectedLocationName = "";
-  historyRequest += 1;
-  telemetryRequest += 1;
+  const request = ++locationRequest;
+  const city = $("#city").value;
+  resetLocationData();
   $("#chart-location").textContent = "Searching for location…";
-  resetChart("Fetching live AQI for this location…");
   status("Fetching live air quality…");
   try {
-    const d = await api("/api/air?city=" + encodeURIComponent($("#city").value));
+    const d = await api("/api/air?city=" + encodeURIComponent(city));
+    if (request !== locationRequest) return;
     show(d.aqi, d.pm25);
     $("#city").value = d.city;
     selectedLocationName = d.city;
@@ -309,7 +362,9 @@ $("#loc").addEventListener("submit", async (e) => {
     loadHistory();
     loadTelemetry(selectedCoordinates);
   }
-  catch (err) { status(err.message); }
+  catch (err) {
+    if (request === locationRequest) status(err.message);
+  }
 });
 
 $("#use-location").addEventListener("click", () => {
@@ -319,12 +374,8 @@ $("#use-location").addEventListener("click", () => {
   }
 
   const request = ++locationRequest;
-  selectedCoordinates = null;
-  selectedLocationName = "";
-  historyRequest += 1;
-  telemetryRequest += 1;
+  resetLocationData();
   $("#chart-location").textContent = "Detecting location…";
-  resetChart("Waiting for location permission…");
   status("Waiting for location permission…");
   navigator.geolocation.getCurrentPosition(async ({ coords }) => {
     if (request !== locationRequest) return;
@@ -375,12 +426,20 @@ $("#plan").addEventListener("submit", async (e) => {
     $("#aqi").focus();
     return;
   }
+  const aqi = Number($("#aqi").value);
+  if (!Number.isInteger(aqi) || aqi < 0 || aqi > 500) {
+    status("Enter a whole-number AQI from 0 to 500.");
+    $("#aqi").focus();
+    return;
+  }
+  const request = ++planRequest;
   $("#go").disabled = true; status("Building your plan…");
   const h = { commute: $("#commute").value };
   document.querySelectorAll("#plan input[type=checkbox]").forEach((c) => { h[c.name] = c.checked; });
   try {
     const d = await api("/api/advice", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ city: $("#city").value, aqi: clamp($("#aqi").value), household: h, notes: $("#notes").value, lang: $("#lang").value }) });
+      body: JSON.stringify({ city: $("#city").value, aqi, household: h, notes: $("#notes").value, lang: $("#lang").value }) });
+    if (request !== planRequest) return;
     $("#sum").textContent = d.summary;
     $("#cut").textContent = d.stats.combined_cut + "%"; $("#cigs").textContent = d.stats.cigarettes_after; $("#cig0").textContent = d.stats.cigarettes;
     $("#src").textContent = d.source === "genai" ? "Wording personalised by AI." : "Generated by the built-in rule engine.";
@@ -394,6 +453,10 @@ $("#plan").addEventListener("submit", async (e) => {
       li.append(h3, p, t, m); ol.append(li);
     });
     $("#out").hidden = false; $("#out").focus(); status("Plan ready.");
-  } catch (err) { status(err.message); } finally { $("#go").disabled = false; }
+  } catch (err) {
+    if (request === planRequest) status(err.message);
+  } finally {
+    if (request === planRequest) $("#go").disabled = false;
+  }
 });
 status("Use your location or enter a city or area to load live AQI.");

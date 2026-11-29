@@ -1,6 +1,8 @@
-"""GenAI layer (Free Gemini API) + live air-quality lookup. Both fail soft."""
+"""Gemini personalization and external air-quality data clients."""
 import asyncio
+import html
 import json
+import logging
 import math
 import os
 import time
@@ -10,9 +12,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
 WEATHER = "https://api.open-meteo.com/v1/forecast"
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
 REVERSE = os.getenv("NOMINATIM_REVERSE_URL", "https://nominatim.openstreetmap.org/reverse")
 HEADERS = {"User-Agent": "VayuraAirAssistant/1.0"}
 _cache: dict = {}
@@ -26,6 +30,15 @@ POLLUTANTS = {
     "ozone": ("O₃", "µg/m³"),
     "carbon_monoxide": ("CO", "µg/m³"),
 }
+
+
+class LocationNotFound(Exception):
+    """Raised when geocoding returns no matching location."""
+
+
+class DataProviderError(Exception):
+    """Raised when an external data provider fails or returns invalid data."""
+
 
 SYSTEM = (
     "You are Vayura, a warm, practical clean-air guide for families. "
@@ -46,19 +59,26 @@ async def live_air(city: str) -> dict | None:
     try:
         async with httpx.AsyncClient(timeout=12, headers=HEADERS, follow_redirects=True) as c:
             geo_res = await c.get(GEO, params={"name": city.strip(), "count": 1, "language": "en"})
-            g = geo_res.json().get("results")
-            if not g:
-                print(f"[live_air] City not found: {city}")
-                return None
+            geo_res.raise_for_status()
+            geo_payload = geo_res.json()
+            if not isinstance(geo_payload, dict):
+                raise ValueError("Geocoding provider returned an invalid response")
+            results = geo_payload.get("results")
+            if results is None or results == []:
+                raise LocationNotFound
+            if not isinstance(results, list):
+                raise ValueError("Geocoding provider returned invalid results")
 
-            first = g[0]
+            first = results[0]
             data = await _live_air_at(c, first["latitude"], first["longitude"], first["name"])
             if data:
                 _cache[key] = (time.time(), data)
             return data
-    except Exception as e:
-        print(f"[live_air] ERROR for {city}: {type(e).__name__}: {e}")
-        return None
+    except LocationNotFound:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Live air provider failed (%s)", type(exc).__name__)
+        raise DataProviderError from exc
 
 
 async def _live_air_at(c: httpx.AsyncClient, latitude: float, longitude: float, city: str) -> dict | None:
@@ -70,9 +90,11 @@ async def _live_air_at(c: httpx.AsyncClient, latitude: float, longitude: float, 
             "current": "pm2_5,pm10,nitrogen_dioxide,ozone,carbon_monoxide,us_aqi",
         },
     )
-    r = air_res.json().get("current")
-    if not r:
-        print(f"[live_air] No current AQI data for {city}")
+    air_res.raise_for_status()
+    air_payload = air_res.json()
+    r = air_payload.get("current") if isinstance(air_payload, dict) else None
+    if not isinstance(r, dict) or r.get("us_aqi") is None:
+        logger.info("Live AQI unavailable for the selected location")
         return None
 
     data = {
@@ -83,7 +105,6 @@ async def _live_air_at(c: httpx.AsyncClient, latitude: float, longitude: float, 
         "longitude": longitude,
         "pollutants": {key: r.get(key) for key in POLLUTANTS},
     }
-    print(f"[live_air] SUCCESS for {city}: {data}")
     return data
 
 
@@ -115,7 +136,7 @@ async def _reverse_location(c: httpx.AsyncClient, latitude: float, longitude: fl
             response.raise_for_status()
             result = response.json()
             if not isinstance(result, dict):
-                print("[live_air] Reverse geocoding returned an invalid response")
+                logger.warning("Reverse geocoder returned an invalid response")
                 return None
             address = result.get("address") or {}
             if not isinstance(address, dict):
@@ -131,9 +152,9 @@ async def _reverse_location(c: httpx.AsyncClient, latitude: float, longitude: fl
             if name:
                 _name_cache[key] = (time.time(), name)
                 return name
-        print("[live_air] Reverse geocoding returned no location name")
-    except (httpx.HTTPError, ValueError) as e:
-        print(f"[live_air] Reverse geocoding ERROR: {type(e).__name__}: {e}")
+        logger.info("Reverse geocoder returned no location name")
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        logger.warning("Reverse geocoder failed (%s)", type(exc).__name__)
     return None
 
 
@@ -150,9 +171,9 @@ async def live_air_at(latitude: float, longitude: float) -> dict | None:
         if data:
             _cache[key] = (time.time(), data)
         return data
-    except Exception as e:
-        print(f"[live_air] ERROR for coordinates: {type(e).__name__}: {e}")
-        return None
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Live air provider failed for coordinates (%s)", type(exc).__name__)
+        raise DataProviderError from exc
 
 
 async def air_history(latitude: float, longitude: float, period: str) -> dict | None:
@@ -177,14 +198,14 @@ async def air_history(latitude: float, longitude: float, period: str) -> dict | 
         raw_times = hourly.get("time", [])
         raw_aqi = hourly.get("us_aqi", [])
         if len(raw_times) != len(raw_aqi):
-            print("[air_history] Open-Meteo returned mismatched time and AQI data")
+            logger.warning("Open-Meteo returned mismatched time and AQI series")
             return None
 
         raw_series = {"us_aqi": raw_aqi}
         for key in POLLUTANTS:
             values = hourly.get(key, [None] * len(raw_times))
             if len(values) != len(raw_times):
-                print(f"[air_history] Open-Meteo returned mismatched {key} data")
+                logger.warning("Open-Meteo returned mismatched %s series", key)
                 return None
             raw_series[key] = values
 
@@ -221,7 +242,7 @@ async def air_history(latitude: float, longitude: float, period: str) -> dict | 
             resolution = "hourly"
 
         if not times:
-            print(f"[air_history] No historical AQI data for {latitude}, {longitude}")
+            logger.info("No historical AQI data for the selected location")
             return None
         return {
             "period": period,
@@ -233,8 +254,8 @@ async def air_history(latitude: float, longitude: float, period: str) -> dict | 
                 for key, (label, unit) in POLLUTANTS.items()
             },
         }
-    except (httpx.HTTPError, ValueError, TypeError) as e:
-        print(f"[air_history] ERROR: {type(e).__name__}: {e}")
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Historical AQI provider failed (%s)", type(exc).__name__)
         return None
 
 
@@ -263,7 +284,7 @@ async def _air_grid(latitude: float, longitude: float) -> list[dict] | None:
         grid = []
         for index, point in enumerate(points):
             record = records[index] if index < len(records) else {}
-            current = record.get("current") or {}
+            current = (record.get("current") or {}) if isinstance(record, dict) else {}
             grid.append({
                 "latitude": point[0],
                 "longitude": point[1],
@@ -274,8 +295,8 @@ async def _air_grid(latitude: float, longitude: float) -> list[dict] | None:
         if not any(point["aqi"] is not None for point in grid):
             return None
         return grid
-    except (httpx.HTTPError, ValueError, TypeError) as e:
-        print(f"[air_grid] ERROR: {type(e).__name__}: {e}")
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("AQI grid provider failed (%s)", type(exc).__name__)
         return None
 
 
@@ -296,6 +317,8 @@ async def _weather_at(latitude: float, longitude: float) -> dict | None:
             )
             response.raise_for_status()
             result = response.json()
+            if not isinstance(result, dict):
+                raise ValueError("Weather provider returned an invalid response")
         current = result.get("current") or {}
         hourly = result.get("hourly") or {}
         times = hourly.get("time", [])
@@ -315,8 +338,8 @@ async def _weather_at(latitude: float, longitude: float) -> dict | None:
             "temperature_80m_c": temperature_80m,
             "inversion_delta_c": delta,
         }
-    except (httpx.HTTPError, ValueError, TypeError) as e:
-        print(f"[weather] ERROR: {type(e).__name__}: {e}")
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Weather provider failed (%s)", type(exc).__name__)
         return None
 
 
@@ -333,8 +356,8 @@ async def personalize(req, base: dict, acts: list[dict]) -> dict | None:
     if not api_key:
         return None
 
-    model = os.getenv("VAYURA_MODEL", "gemini-2.5-flash-lite").strip()
-    url = "https://" + "://googleapis.com" + f"/v1beta/models/{model}:generateContent?key={api_key}"
+    model = os.getenv("VAYURA_MODEL", "gemini-3.5-flash-lite").strip()
+    url = f"{GEMINI}/{model}:generateContent"
 
     user_payload = (
         json.dumps(
@@ -346,7 +369,7 @@ async def personalize(req, base: dict, acts: list[dict]) -> dict | None:
                 "candidates": [{k: a[k] for k in ("id", "title", "why")} for a in acts],
             }
         )
-        + f"\n<user_notes>{req.notes}</user_notes>"
+        + f"\n<user_notes>{html.escape(req.notes, quote=False)}</user_notes>"
     )
 
     body = {
@@ -360,18 +383,48 @@ async def personalize(req, base: dict, acts: list[dict]) -> dict | None:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15, headers=HEADERS) as c:
+        async with httpx.AsyncClient(
+            timeout=15,
+            headers={**HEADERS, "x-goog-api-key": api_key},
+        ) as c:
             res = await c.post(url, json=body)
             res.raise_for_status()
-            t = res.json()["candidates"][0]["content"]["parts"][0]["text"]
-
-        d = json.loads(t[t.index("{") : t.rindex("}") + 1])
+            response_payload = res.json()
+        if not isinstance(response_payload, dict):
+            raise ValueError("Gemini returned an invalid response")
+        candidates = response_payload.get("candidates")
+        if not isinstance(candidates, list) or not candidates:
+            raise ValueError("Gemini returned no response candidate")
+        candidate = candidates[0]
+        content = candidate.get("content") if isinstance(candidate, dict) else None
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(parts, list):
+            raise ValueError("Gemini returned an invalid response candidate")
+        text = "".join(
+            part["text"] for part in parts
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+        if not text:
+            raise ValueError("Gemini returned no response text")
+        d = json.loads(text)
+        if not isinstance(d, dict) or not isinstance(d.get("summary"), str):
+            raise ValueError("Gemini returned an invalid response shape")
+        raw_actions = d.get("actions")
+        if not isinstance(raw_actions, list):
+            raise ValueError("Gemini returned an invalid action list")
         ids = {a["id"] for a in acts}
-        items = [x for x in d["actions"] if x.get("id") in ids and x.get("title") and x.get("why")]
+        items = {}
+        for item in raw_actions:
+            if not isinstance(item, dict):
+                continue
+            action_id, title, why = item.get("id"), item.get("title"), item.get("why")
+            if isinstance(action_id, str) and action_id in ids and isinstance(title, str) and isinstance(why, str):
+                if title.strip() and why.strip():
+                    items[action_id] = (title[:120], why[:300])
         return {
-            "summary": str(d["summary"])[:500],
-            "actions": {x["id"]: (str(x["title"])[:120], str(x["why"])[:300]) for x in items},
+            "summary": d["summary"][:500],
+            "actions": items,
         }
-    except Exception as e:
-        print(f"[personalize] Gemini ERROR: {type(e).__name__}: {e}")
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning("Gemini personalization failed (%s)", type(exc).__name__)
         return None

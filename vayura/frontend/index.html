@@ -38,7 +38,7 @@
       <details class="manual-override">
         <summary>Enter AQI manually</summary>
         <label for="aqi">Manual AQI (0–500)</label>
-        <input id="aqi" type="number" min="0" max="500" placeholder="AQI from 0 to 500">
+        <input id="aqi" type="number" min="0" max="500" step="1" placeholder="AQI from 0 to 500">
       </details>
     </section>
 
@@ -129,8 +129,8 @@
           <div class="section-topline"><span class="section-kicker teal-kicker">● LIVE DISPERSION TELEMETRY</span><span class="model-tag">MODEL GRID · NOT STREET-LEVEL</span></div>
           <div class="card-heading-row"><div><h2 id="heatmap-title">Urban Smog Heatmap & Dispersion Grid</h2><p id="grid-caption">Fetch live AQI to sample nearby model grid points.</p></div></div>
           <div class="heatmap-layout">
-            <div id="heatmap-grid" class="heatmap-grid" role="img" aria-label="Regional AQI model grid">
-              <p class="empty-telemetry">No regional model data loaded.</p>
+            <div id="heatmap-grid" class="heatmap-grid" role="list" aria-label="Nearby regional AQI model samples, not street-level data">
+              <p class="empty-telemetry" role="listitem">No regional model data loaded.</p>
             </div>
             <div class="heatmap-legend" aria-label="AQI color legend">
               <span><i class="legend-good"></i>&lt;50</span><span><i class="legend-moderate"></i>51–100</span>
@@ -197,7 +197,8 @@
           </fieldset>
         </div>
         <label for="notes">Anything else? (optional)</label>
-        <textarea id="notes" maxlength="300" rows="2"></textarea>
+        <textarea id="notes" maxlength="300" rows="2" aria-describedby="notes-help"></textarea>
+        <p id="notes-help" class="chart-note">If AI personalization is enabled, your area name, AQI, household choices, selected language, and optional note are sent to Google Gemini. Otherwise, Vayura uses its built-in rules engine.</p>
         <button type="submit" id="go">Build my clean-air plan</button>
       </form>
 
@@ -211,7 +212,7 @@
           <div><b id="cigs">0</b><span>cigarette-equivalents per day after, down from <span id="cig0"></span></span></div>
         </div>
         <ol id="list"></ol>
-        <p class="chart-note">Impact figures are rule-based estimates, not medical advice. <span id="src"></span></p>
+        <p class="chart-note">Impact and cigarette-equivalent figures are illustrative estimates, not measured outcomes or medical advice. Real effects vary and actions can overlap. <span id="src"></span></p>
       </section>
     </main>
   </div>

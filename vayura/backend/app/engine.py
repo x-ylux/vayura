@@ -3,8 +3,8 @@ The LLM may reword advice, but every number comes from here (no invented stats).
 from typing import Literal
 from pydantic import BaseModel, Field
 
-BP = [(0, 12.0, 0, 50), (12.1, 35.4, 51, 100), (35.5, 55.4, 101, 150),
-      (55.5, 150.4, 151, 200), (150.5, 250.4, 201, 300), (250.5, 500.4, 301, 500)]
+BP = [(0, 9.0, 0, 50), (9.1, 35.4, 51, 100), (35.5, 55.4, 101, 150),
+      (55.5, 125.4, 151, 200), (125.5, 225.4, 201, 300), (225.5, 325.4, 301, 500)]
 CATS = [(50, "Good"), (100, "Moderate"), (150, "Unhealthy for Sensitive Groups"),
         (200, "Unhealthy"), (300, "Very Unhealthy"), (500, "Hazardous")]
 WHO_24H, UG_PER_CIGARETTE = 15.0, 22.0  # WHO 24h guideline; Berkeley Earth rule of thumb
@@ -41,7 +41,7 @@ class Household(BaseModel):
 class AdviceRequest(BaseModel):
     city: str = Field(min_length=1, max_length=80, pattern=r"^[\w\s,.\-']+$")
     aqi: int = Field(ge=0, le=500)
-    household: Household = Household()
+    household: Household = Field(default_factory=Household)
     notes: str = Field("", max_length=300)
     lang: Literal["en", "hi"] = "en"
 
@@ -62,13 +62,13 @@ def candidates(aqi: int, h: Household) -> list[dict]:
     mid, hi = aqi > 100, aqi > 150
     sensitive = h.children or h.elderly or h.respiratory
     add("mask", "Wear a fitted N95/FFP2 mask outdoors",
-        "A well-sealed N95 blocks about 95% of PM2.5; cloth and surgical masks block far less.", 90, "routine", mid)
-    add("shift", "Move walks and play to midday",
-        "Winter inversions trap smog at dawn and dusk; afternoon sun lifts the cap for a few hours.", 25, "routine", mid)
+        "A well-fitting N95 respirator filters at least 95% of airborne particles under standard test conditions.", 90, "routine", mid)
+    add("shift", "Choose times when local AQI is lower",
+        "Air quality can change through the day. Check recent hourly readings before outdoor activity.", 25, "routine", mid)
     add("sensitive", "Keep children, elders and anyone with breathing issues indoors",
         "Sensitive groups feel effects earlier, so skipping outdoor sport is the highest-value change.", 70, "routine", sensitive and mid)
-    add("vent", "Ventilate for 10 minutes at midday only",
-        "Closing windows during morning and evening peaks avoids pulling smog indoors.", 20, "indoor", mid)
+    add("vent", "Ventilate when outdoor AQI is lower",
+        "Use local AQI trends to avoid bringing in outdoor air during higher-pollution periods.", 20, "indoor", mid)
     add("purifier", "Run a HEPA purifier in the main bedroom",
         "A right-sized HEPA purifier typically cuts indoor PM2.5 by 50-80%.", 65, "indoor", mid and not h.purifier)
     add("diy", "Build a DIY box-fan filter (Corsi-Rosenthal cube)",

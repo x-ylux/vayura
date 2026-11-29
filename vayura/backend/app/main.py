@@ -39,7 +39,7 @@ async def guard(request: Request, call_next):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "genai": bool(os.getenv("ANTHROPIC_API_KEY"))}
+    return {"status": "ok", "genai": bool(os.getenv("GEMINI_API_KEY", "").strip())}
 
 
 @app.get("/api/air")
@@ -51,13 +51,18 @@ async def air(
     has_coordinates = latitude is not None and longitude is not None
     if (latitude is None) != (longitude is None) or (city is not None) == has_coordinates:
         raise HTTPException(422, "Provide either a city or both location coordinates.")
-    data = (
-        await llm.live_air_at(latitude, longitude)
-        if has_coordinates
-        else await llm.live_air(city)
-    )
+    try:
+        data = (
+            await llm.live_air_at(latitude, longitude)
+            if has_coordinates
+            else await llm.live_air(city)
+        )
+    except llm.LocationNotFound:
+        raise HTTPException(404, "No matching location was found.")
+    except llm.DataProviderError:
+        raise HTTPException(502, "The live air-quality provider is temporarily unavailable.")
     if not data:
-        raise HTTPException(404, "Live data unavailable for that city; enter the AQI manually.")
+        raise HTTPException(502, "Live AQI data is unavailable for this location.")
     return data
 
 
